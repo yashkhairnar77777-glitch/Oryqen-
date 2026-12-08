@@ -1,0 +1,6 @@
+{
+  "name": "ORYQEN ADMIN",
+  "description": "Private Administration Portal for ORYQEN STUDY AI",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
