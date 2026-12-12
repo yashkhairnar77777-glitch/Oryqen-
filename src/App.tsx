@@ -4,6 +4,7 @@ import { AuthGate } from './components/auth/AuthGate';
 import { AdminShell } from './components/layout/AdminShell';
 import { ToastBanner, type ToastMessage } from './components/ui/ToastBanner';
 import { AIProvidersView } from './components/views/AIProvidersView';
+import { ApiHealthView } from './components/views/ApiHealthView';
 import { AuditLogsView } from './components/views/AuditLogsView';
 import { CouponsView } from './components/views/CouponsView';
 import { IntegrationsView } from './components/views/IntegrationsView';
@@ -26,14 +27,15 @@ import {
   subscribeToFirebaseTokenChanges,
 } from './lib/firebaseClient';
 import {
-  fetchSecurityStatus,
   fetchServerAuditLogs,
+  getSessionBearerToken,
   logoutFromServer,
   submitCouponMutation,
   submitPaymentDecision,
   submitSubscriptionAdjustment,
   submitUserStatusChange,
   verifyAdminTokenOnServer,
+  verifyServerEnvironment,
 } from './services/adminApi';
 import {
   ROLE_PERMISSIONS,
@@ -42,6 +44,7 @@ import {
   type AuditCategory,
   type AuditLogEntry,
   type CouponCode,
+  type EnvironmentVerificationSnapshot,
   type NavSection,
   type PaymentDecisionStatus,
   type PaymentRequest,
@@ -52,6 +55,8 @@ import {
 
 export default function App() {
   const [securityStatus, setSecurityStatus] = useState<SecurityStatusResponse | null>(null);
+  const [envVerification, setEnvVerification] =
+    useState<EnvironmentVerificationSnapshot | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [session, setSession] = useState<AdminSession | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
@@ -81,17 +86,47 @@ export default function App() {
     []
   );
 
+  const runServerVerification = useCallback(
+    async (activeSession?: AdminSession | null, notifyUser = false) => {
+      try {
+        setStatusError(null);
+        const { status, verification } = await verifyServerEnvironment(activeSession);
+        setSecurityStatus(status);
+        setEnvVerification(verification);
+
+        if (notifyUser) {
+          const totalMissing =
+            status.missingServerRequirements.length +
+            status.missingClientRequirements.length;
+          if (totalMissing === 0) {
+            pushToast(
+              'success',
+              'Server environment verified',
+              `All required server & client keys are configured (${verification.latencyMs} ms).`
+            );
+          } else {
+            pushToast(
+              'info',
+              'Server reachable — setup incomplete',
+              `Detected ${totalMissing} missing configuration item${totalMissing === 1 ? '' : 's'} via ${verification.configEndpoint}.`
+            );
+          }
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to reach admin security endpoint.';
+        setStatusError(message);
+        if (notifyUser) {
+          pushToast('error', 'Server verification failed', message);
+        }
+      }
+    },
+    [pushToast]
+  );
+
   const loadStatus = useCallback(async () => {
-    try {
-      setStatusError(null);
-      const status = await fetchSecurityStatus();
-      setSecurityStatus(status);
-    } catch (err) {
-      setStatusError(
-        err instanceof Error ? err.message : 'Unable to reach admin security endpoint.'
-      );
-    }
-  }, []);
+    await runServerVerification(null, false);
+  }, [runServerVerification]);
 
   useEffect(() => {
     void loadStatus();
@@ -130,8 +165,12 @@ export default function App() {
       setSession(verifiedSession);
       setActiveSection('overview');
       pushToast('success', 'Signed in to ORYQEN ADMIN', `Verified as ${verifiedSession.email}`);
+      const bearer = getSessionBearerToken(verifiedSession);
+      if (verifiedSession.permissions.includes('manage_integrations') && bearer) {
+        void runServerVerification(verifiedSession, false);
+      }
       try {
-        const serverLogs = await fetchServerAuditLogs(idToken);
+        const serverLogs = await fetchServerAuditLogs(bearer);
         if (serverLogs.length > 0) {
           setAuditLogs(serverLogs);
         }
@@ -170,11 +209,12 @@ export default function App() {
 
   const handleLogout = async () => {
     if (session?.mode === 'verified') {
-      await logoutFromServer(session.idToken);
+      await logoutFromServer(getSessionBearerToken(session));
       await signOutFirebase().catch(() => {});
     }
     setSession(null);
     setAuthError(null);
+    void loadStatus();
   };
 
   const appendDemoAuditEntry = useCallback(
@@ -405,11 +445,12 @@ export default function App() {
   };
 
   const handleRefreshServerLogs = async () => {
-    if (!session?.idToken) return;
+    const token = session ? getSessionBearerToken(session) : '';
+    if (!token) return;
     setAuditLogsLoading(true);
     setAuditLogsError(null);
     try {
-      const entries = await fetchServerAuditLogs(session.idToken);
+      const entries = await fetchServerAuditLogs(token);
       setAuditLogs(entries);
       pushToast('info', 'Audit logs refreshed', `Loaded ${entries.length} server entries.`);
     } catch (err) {
@@ -514,6 +555,10 @@ export default function App() {
               />
             )}
 
+            {activeSection === 'api-health' && (
+              <ApiHealthView session={session} />
+            )}
+
             {activeSection === 'audit' && (
               <AuditLogsView
                 logs={auditLogs}
@@ -529,7 +574,9 @@ export default function App() {
             {activeSection === 'integrations' && (
               <IntegrationsView
                 securityStatus={securityStatus}
-                onRefreshStatus={loadStatus}
+                verification={envVerification}
+                statusError={statusError}
+                onRefreshStatus={() => runServerVerification(session, true)}
               />
             )}
           </motion.div>

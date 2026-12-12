@@ -1,12 +1,38 @@
-import { AlertTriangle, CheckCircle2, RefreshCw } from 'lucide-react';
-import type { AdminRole, SecurityStatusResponse } from '../../types/admin';
-import { ROLE_PERMISSIONS } from '../../types/admin';
-import { formatRoleLabel } from '../../lib/formatters';
+import { useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  RefreshCw,
+  Server,
+  ShieldAlert,
+} from 'lucide-react';
+import { formatDateTime, formatRoleLabel } from '../../lib/formatters';
+import {
+  ROLE_PERMISSIONS,
+  type AdminRole,
+  type EnvironmentVerificationSnapshot,
+  type SecurityStatusResponse,
+} from '../../types/admin';
 
 interface IntegrationsViewProps {
   securityStatus: SecurityStatusResponse | null;
+  verification: EnvironmentVerificationSnapshot | null;
+  statusError: string | null;
   onRefreshStatus: () => Promise<void>;
 }
+
+const ENV_VAR_DESCRIPTIONS: Record<string, string> = {
+  FIREBASE_PROJECT_ID: 'Existing ORYQEN STUDY AI Firebase project identifier for server ID-token checks.',
+  FIREBASE_CLIENT_EMAIL: 'Firebase Admin service-account email for verifying admin Google Sign-In tokens.',
+  FIREBASE_PRIVATE_KEY: 'Server-only Firebase Admin private key (never exposed to browser code).',
+  ORYQEN_ADMIN_ALLOWLIST: 'Comma-separated list of authorized admin emails (deny-by-default gate).',
+  ORYQEN_BACKEND_BASE_URL: 'Base URL of the existing ORYQEN STUDY AI backend bridge for live student/payment data.',
+  ORYQEN_BACKEND_SERVICE_TOKEN: 'Server-to-server authorization token for upstream ORYQEN STUDY AI bridge requests.',
+  VITE_FIREBASE_API_KEY: 'Public Firebase Web SDK key required for Google Sign-In in the browser.',
+  VITE_FIREBASE_AUTH_DOMAIN: 'Firebase Auth domain for the ORYQEN STUDY AI project.',
+  VITE_FIREBASE_PROJECT_ID: 'Public Firebase project ID used by the browser Web SDK.',
+};
 
 const REQUIRED_CONTRACT_ITEMS = [
   {
@@ -38,9 +64,26 @@ const REQUIRED_CONTRACT_ITEMS = [
 
 export function IntegrationsView({
   securityStatus,
+  verification,
+  statusError,
   onRefreshStatus,
 }: IntegrationsViewProps) {
+  const [verifying, setVerifying] = useState(false);
   const roles = Object.keys(ROLE_PERMISSIONS) as AdminRole[];
+
+  const handleReverify = async () => {
+    setVerifying(true);
+    try {
+      await onRefreshStatus();
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const missingServer = securityStatus?.missingServerRequirements ?? [];
+  const missingClient = securityStatus?.missingClientRequirements ?? [];
+  const totalMissing = missingServer.length + missingClient.length;
+  const lastChecked = verification?.checkedAt || securityStatus?.checkedAt || null;
 
   return (
     <div className="space-y-8">
@@ -50,19 +93,108 @@ export function IntegrationsView({
             Integration & Security Configuration
           </h2>
           <p className="mt-1 text-sm text-slate-400">
-            Live verification readiness, RBAC permissions matrix, and pending backend contracts for ORYQEN STUDY AI.
+            Live verification readiness, missing server/client environment items, and RBAC matrix for ORYQEN STUDY AI.
           </p>
         </div>
 
         <button
           type="button"
-          onClick={onRefreshStatus}
-          className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-[#0D1322] px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-white/5"
+          onClick={handleReverify}
+          disabled={verifying}
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-white/10 bg-[#0D1322] px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-white/5 focus-visible:outline-2 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
-          <span>Re-verify server environment</span>
+          <RefreshCw className={`h-3.5 w-3.5 ${verifying ? 'animate-spin' : ''}`} />
+          <span>{verifying ? 'Re-verifying server...' : 'Re-verify server environment'}</span>
         </button>
       </div>
+
+      {/* Live Endpoint Verification Error */}
+      {statusError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-200"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-400" />
+            <div>
+              <p className="font-medium text-red-100">
+                Server environment check failed
+              </p>
+              <p className="mt-0.5 text-red-200/80">{statusError}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleReverify}
+            disabled={verifying}
+            className="rounded-lg border border-red-400/30 px-3 py-1.5 text-xs font-medium text-red-100 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+          >
+            Retry check
+          </button>
+        </div>
+      )}
+
+      {/* Live Server Health & Endpoint Telemetry Summary */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#0D1322] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+          <div className="flex items-center gap-2 text-xs font-medium text-white">
+            <Server className="h-4 w-4 text-blue-400" />
+            <span>Live Server Health & Configuration Probe</span>
+          </div>
+          <span className="font-mono text-[11px] text-slate-400">
+            {lastChecked ? `Checked ${formatDateTime(lastChecked)}` : 'Not checked yet'}
+          </span>
+        </div>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <ProbeStat
+            label="Configuration Endpoint"
+            value={verification?.configEndpoint ?? '/api/auth/status'}
+            sub={
+              verification
+                ? `HTTP ${verification.configStatusHttp} · live response`
+                : 'Server config check'
+            }
+            mono
+          />
+          <ProbeStat
+            label="Server Health (/api/health)"
+            value={
+              verification
+                ? verification.healthOk
+                  ? `Healthy (HTTP ${verification.healthStatusHttp})`
+                  : `Degraded (HTTP ${verification.healthStatusHttp})`
+                : securityStatus
+                ? 'Online'
+                : 'Pending'
+            }
+            sub={
+              verification?.uptimeSeconds !== null && verification?.uptimeSeconds !== undefined
+                ? `Uptime ${verification.uptimeSeconds}s`
+                : 'Process status'
+            }
+            tone={verification ? (verification.healthOk ? 'good' : 'warn') : 'neutral'}
+          />
+          <ProbeStat
+            label="Round-Trip Latency"
+            value={verification ? `${verification.latencyMs} ms` : '—'}
+            sub="Uncached server round-trip"
+            mono
+          />
+          <ProbeStat
+            label="Missing Config Items"
+            value={securityStatus ? `${totalMissing} missing` : 'Checking...'}
+            sub={
+              securityStatus
+                ? `${missingServer.length} server · ${missingClient.length} client`
+                : 'Awaiting response'
+            }
+            tone={
+              securityStatus ? (totalMissing === 0 ? 'good' : 'warn') : 'neutral'
+            }
+          />
+        </div>
+      </section>
 
       {/* Live Security Readiness */}
       <section className="grid gap-4 md:grid-cols-2">
@@ -76,7 +208,9 @@ export function IntegrationsView({
           configured={Boolean(securityStatus?.allowlistConfigured)}
           detail={
             securityStatus?.allowlistConfigured
-              ? `${securityStatus.allowlistEntryCount} authorized admin email(s) active in server allowlist.`
+              ? securityStatus.allowlistEntryCount > 0
+                ? `${securityStatus.allowlistEntryCount} authorized admin email(s) active in server allowlist.`
+                : 'Server allowlist configured (exact count visible after verified admin sign-in).'
               : 'ORYQEN_ADMIN_ALLOWLIST is currently empty. All admin API requests are rejected by default.'
           }
         />
@@ -90,6 +224,73 @@ export function IntegrationsView({
           configured={Boolean(securityStatus?.backendBridgeConfigured)}
           detail="Server-to-server bridge URL and token for reading and mutating live student, payment, and provider telemetry records."
         />
+      </section>
+
+      {/* Actual Missing Configuration Items Reported by Server */}
+      <section className="rounded-xl border border-white/[0.08] bg-[#0D1322] p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 className="font-display text-base font-semibold text-white">
+              Server-Reported Missing Configuration
+            </h3>
+            <p className="mt-1 text-xs text-slate-400">
+              Reported directly from server environment inspection (key names only — secret values are never exposed).
+            </p>
+          </div>
+          {securityStatus && (
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+                totalMissing === 0 ? 'text-emerald-400' : 'text-amber-300'
+              }`}
+            >
+              {totalMissing === 0 ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  All required variables configured
+                </>
+              ) : (
+                <>
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  {totalMissing} item{totalMissing === 1 ? '' : 's'} missing
+                </>
+              )}
+            </span>
+          )}
+        </div>
+
+        {!securityStatus ? (
+          <div className="rounded-lg border border-white/[0.06] bg-[#070B14] px-4 py-6 text-center text-xs text-slate-400">
+            Inspecting server configuration...
+          </div>
+        ) : totalMissing === 0 ? (
+          <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-4 py-3 text-xs text-emerald-300">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>
+              All required server-side Firebase Admin, allowlist, backend bridge, and client Firebase SDK variables are configured.
+            </span>
+          </div>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <MissingGroup
+              title="Missing Server-Side Variables"
+              subtitle="Set these in server environment secrets (never expose to browser)."
+              keys={missingServer}
+              emptyText="All server-side secrets are configured."
+            />
+            <MissingGroup
+              title="Missing Public Client Variables"
+              subtitle="Set these VITE_FIREBASE_* keys for Google Sign-In UI."
+              keys={missingClient}
+              emptyText="All Firebase web client variables are configured."
+            />
+          </div>
+        )}
+
+        {securityStatus && securityStatus.sessionSecretConfigured === false && (
+          <div className="rounded-lg border border-white/[0.07] bg-[#070B14] px-4 py-3 text-xs text-slate-400">
+            <span className="font-mono text-slate-200">ORYQEN_SESSION_SECRET</span> is not set — server uses an ephemeral random signing key in memory (sessions clear on restart; configure a 32+ character secret before production deployment).
+          </div>
+        )}
       </section>
 
       {/* Pending Integration Checklist */}
@@ -174,6 +375,88 @@ export function IntegrationsView({
           </table>
         </div>
       </section>
+    </div>
+  );
+}
+
+function ProbeStat({
+  label,
+  value,
+  sub,
+  mono = false,
+  tone = 'neutral',
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  mono?: boolean;
+  tone?: 'good' | 'warn' | 'neutral';
+}) {
+  const toneClass =
+    tone === 'good'
+      ? 'text-emerald-400'
+      : tone === 'warn'
+      ? 'text-amber-300'
+      : 'text-white';
+
+  return (
+    <div className="rounded-lg border border-white/[0.06] bg-[#070B14] px-3.5 py-3">
+      <p className="text-[11px] text-slate-500">{label}</p>
+      <p
+        className={`mt-1 truncate text-sm font-medium ${toneClass} ${
+          mono ? 'font-mono tabular-nums' : ''
+        }`}
+      >
+        {value}
+      </p>
+      <p className="mt-0.5 text-[11px] text-slate-500">{sub}</p>
+    </div>
+  );
+}
+
+function MissingGroup({
+  title,
+  subtitle,
+  keys,
+  emptyText,
+}: {
+  title: string;
+  subtitle: string;
+  keys: string[];
+  emptyText: string;
+}) {
+  return (
+    <div className="rounded-lg border border-white/[0.07] bg-[#070B14] p-4 space-y-3">
+      <div>
+        <h4 className="text-xs font-semibold text-white">{title}</h4>
+        <p className="mt-0.5 text-[11px] text-slate-400">{subtitle}</p>
+      </div>
+
+      {keys.length === 0 ? (
+        <div className="flex items-center gap-2 text-xs text-emerald-400">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+          <span>{emptyText}</span>
+        </div>
+      ) : (
+        <ul className="space-y-2.5">
+          {keys.map((envKey) => (
+            <li
+              key={envKey}
+              className="border-t border-white/[0.05] pt-2.5 first:border-t-0 first:pt-0"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <code className="font-mono text-xs text-amber-300">{envKey}</code>
+                <span className="text-[11px] font-medium text-amber-400">Missing</span>
+              </div>
+              {ENV_VAR_DESCRIPTIONS[envKey] && (
+                <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                  {ENV_VAR_DESCRIPTIONS[envKey]}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

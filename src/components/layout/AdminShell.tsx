@@ -7,6 +7,7 @@ import {
   LogOut,
   Menu,
   Repeat,
+  Server,
   Settings2,
   ShieldAlert,
   Ticket,
@@ -38,6 +39,7 @@ const NAV_ITEMS: Array<{
   { id: 'subscriptions', label: 'Subscriptions', icon: Repeat, group: 'operations' },
   { id: 'coupons', label: 'Coupons', icon: Ticket, group: 'operations' },
   { id: 'providers', label: 'AI Providers', icon: Activity, group: 'system' },
+  { id: 'api-health', label: 'API Health', icon: Server, group: 'system' },
   { id: 'audit', label: 'Audit Logs', icon: FileText, group: 'system' },
   { id: 'integrations', label: 'Integration & Security', icon: Settings2, group: 'system' },
 ];

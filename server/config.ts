@@ -69,9 +69,10 @@ export function loadServerSecurityConfig(): ServerSecurityConfig {
   };
 }
 
-export function getPublicSecurityStatus(): SecurityStatusResponse {
-  const cfg = loadServerSecurityConfig();
-
+export function getPublicSecurityStatus(
+  cfg: ServerSecurityConfig = loadServerSecurityConfig(),
+  includeInternalCounts = false
+): SecurityStatusResponse {
   const firebaseAdminConfigured = Boolean(
     cfg.firebaseProjectId && cfg.firebaseClientEmail && cfg.firebasePrivateKey
   );
@@ -97,13 +98,18 @@ export function getPublicSecurityStatus(): SecurityStatusResponse {
     missingClientRequirements.push('VITE_FIREBASE_PROJECT_ID');
   }
 
+  const sessionSecretConfigured =
+    (process.env.ORYQEN_SESSION_SECRET ?? '').trim().length >= 32;
+
   return {
     secureModeReady: firebaseAdminConfigured && allowlistConfigured && cfg.firebaseClientConfigured,
     firebaseAdminConfigured,
     allowlistConfigured,
-    allowlistEntryCount: cfg.adminAllowlist.length,
+    allowlistEntryCount: includeInternalCounts ? cfg.adminAllowlist.length : 0,
     firebaseClientConfigured: cfg.firebaseClientConfigured,
     backendBridgeConfigured,
+    sessionSecretConfigured,
+    checkedAt: new Date().toISOString(),
     missingServerRequirements,
     missingClientRequirements,
     studentAppUrl: 'https://oryqenprep.dpdns.org',

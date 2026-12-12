@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import type { AdminRole, AuditCategory, AuditLogEntry } from '../src/types/admin.ts';
+import type {
+  AdminRole,
+  AuditCategory,
+  AuditLogEntry,
+  AuditSeverity,
+} from '../src/types/admin.ts';
 
 const MAX_IN_MEMORY_LOGS = 500;
 const serverAuditBuffer: AuditLogEntry[] = [];
@@ -14,6 +19,7 @@ export function appendServerAuditLog(params: {
   actorEmail: string;
   actorRole: AdminRole | 'unauthenticated' | 'system';
   category: AuditCategory;
+  severity?: AuditSeverity;
   action: string;
   targetType: string;
   targetId: string;
@@ -28,6 +34,7 @@ export function appendServerAuditLog(params: {
     actorEmail: params.actorEmail,
     actorRole: params.actorRole,
     category: params.category,
+    severity: params.severity,
     action: params.action,
     targetType: params.targetType,
     targetId: params.targetId,

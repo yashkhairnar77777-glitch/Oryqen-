@@ -15,6 +15,7 @@ export type AdminPermission =
   | 'view_coupons'
   | 'manage_coupons'
   | 'view_providers'
+  | 'view_api_health'
   | 'view_audit_logs'
   | 'manage_integrations';
 
@@ -30,6 +31,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'view_coupons',
     'manage_coupons',
     'view_providers',
+    'view_api_health',
     'view_audit_logs',
     'manage_integrations',
   ],
@@ -43,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'view_coupons',
     'manage_coupons',
     'view_providers',
+    'view_api_health',
     'view_audit_logs',
   ],
   finance_admin: [
@@ -53,6 +56,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'view_subscriptions',
     'manage_subscriptions',
     'view_coupons',
+    'view_api_health',
     'view_audit_logs',
   ],
   support_viewer: [
@@ -62,6 +66,7 @@ export const ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'view_subscriptions',
     'view_coupons',
     'view_providers',
+    'view_api_health',
   ],
 };
 
@@ -72,10 +77,23 @@ export interface SecurityStatusResponse {
   allowlistEntryCount: number;
   firebaseClientConfigured: boolean;
   backendBridgeConfigured: boolean;
+  sessionSecretConfigured?: boolean;
+  checkedAt?: string;
   missingServerRequirements: string[];
   missingClientRequirements: string[];
   studentAppUrl: string;
   targetRepository: string;
+}
+
+export interface EnvironmentVerificationSnapshot {
+  configEndpoint: '/api/admin/config-status' | '/api/auth/status';
+  healthEndpoint: '/api/health';
+  healthOk: boolean;
+  configStatusHttp: number;
+  healthStatusHttp: number;
+  latencyMs: number;
+  uptimeSeconds: number | null;
+  checkedAt: string;
 }
 
 export interface AdminSession {
@@ -88,6 +106,7 @@ export interface AdminSession {
   verifiedByBackend: boolean;
   expiresAt: string | null;
   idToken?: string;
+  sessionToken?: string;
 }
 
 export type AccountStatus = 'active' | 'suspended' | 'pending_review';
@@ -232,6 +251,60 @@ export interface AuditLogEntry {
   isDemoData: boolean;
 }
 
+export type ApiHealthStatus = 'healthy' | 'degraded' | 'unreachable' | 'not_configured';
+
+export interface ApiLatencySample {
+  timestamp: string;
+  endpoint: string;
+  statusCode: number;
+  latencyMs: number;
+  isError: boolean;
+}
+
+export interface ApiEndpointMetric {
+  endpoint: string;
+  method: string;
+  requestCount: number;
+  errorCount: number;
+  errorRatePercent: number;
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  lastStatusCode: number;
+  lastSeenAt: string;
+}
+
+export interface UpstreamBackendHealth {
+  configured: boolean;
+  targetHost: string | null;
+  status: ApiHealthStatus;
+  httpStatus: number | null;
+  latencyMs: number | null;
+  requestCount: number | null;
+  errorRatePercent: number | null;
+  checkedAt: string;
+  message: string;
+}
+
+export interface ApiHealthSnapshot {
+  source: 'server_telemetry' | 'client_probe';
+  apiBaseUrl: string;
+  collectedAt: string;
+  uptimeSeconds: number;
+  summary: {
+    status: ApiHealthStatus;
+    totalRequests: number;
+    requestsPerMinute: number;
+    errorCount: number;
+    errorRatePercent: number;
+    avgLatencyMs: number;
+    p50LatencyMs: number;
+    p95LatencyMs: number;
+  };
+  endpoints: ApiEndpointMetric[];
+  recentSamples: ApiLatencySample[];
+  upstream: UpstreamBackendHealth;
+}
+
 export type NavSection =
   | 'overview'
   | 'users'
@@ -239,5 +312,6 @@ export type NavSection =
   | 'subscriptions'
   | 'coupons'
   | 'providers'
+  | 'api-health'
   | 'audit'
   | 'integrations';
